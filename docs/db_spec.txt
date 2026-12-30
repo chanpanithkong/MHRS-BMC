@@ -1,0 +1,575 @@
+T branches | master | BRN | Physical venue branches operated under the single company brand.
+- code | VARCHAR(20) | UQ | N | — | Unique short branch code (e.g. BCH-PP-01, BCH-SR-01).
+- name_en | VARCHAR(150) | — | N | — | Branch display name in English.
+- name_kh | VARCHAR(150) | — | N | — | Branch display name in Khmer.
+- address | TEXT | — | N | — | Full street address in Cambodia.
+- map_url | VARCHAR(500) | — | Y | — | Google Maps / Apple Maps shareable pin URL.
+- parking_info_en | TEXT | — | Y | — | Parking instructions in English for digital meeting briefs.
+- parking_info_kh | TEXT | — | Y | — | Parking instructions in Khmer for digital meeting briefs.
+- wifi_ssid | VARCHAR(100) | — | N | — | Guest Wi-Fi SSID broadcast in the branch.
+- wifi_password | VARCHAR(128) | — | N | — | Guest Wi-Fi WPA2/WPA3 passphrase for WIFI QR payloads.
+- exchange_rate_override | NUMERIC(18,8) | — | Y | — | Optional branch-specific KHR per 1 USD rate overriding global default.
+- open_time | TIME | — | N | 07:00 | Daily opening time in Asia/Phnom_Penh.
+- close_time | TIME | — | N | 22:00 | Daily closing time in Asia/Phnom_Penh.
+- telegram_booking_group_id | VARCHAR(64) | — | Y | — | Telegram supergroup chat ID for branch booking alerts.
+- telegram_pantry_group_id | VARCHAR(64) | — | Y | — | Telegram supergroup chat ID for kitchen/pantry prep alerts.
+- telegram_it_group_id | VARCHAR(64) | — | Y | — | Telegram supergroup chat ID for IT device check and support alerts.
+- is_active | BOOLEAN | IDX | N | true | Inactive branches are hidden from public booking.
+
+T branch_holidays | config | BRN | Branch-specific or brand-wide holiday and blackout dates.
+- branch_id | UUID | FK→branches; IDX | Y | — | Null applies to all branches; non-null applies to one branch.
+- holiday_date | DATE | IDX | N | — | Calendar date of closure or blackout.
+- name_en | VARCHAR(120) | — | N | — | Holiday name in English (e.g. Khmer New Year).
+- name_kh | VARCHAR(120) | — | N | — | Holiday name in Khmer.
+- is_closed | BOOLEAN | — | N | true | When true, blocks all new bookings on this date.
+
+T branch_operating_overrides | config | BRN | Temporary open/close hour overrides for special events.
+- branch_id | UUID | FK→branches; IDX | N | — | Target branch.
+- override_date | DATE | IDX | N | — | Date the override applies.
+- open_time | TIME | — | N | — | Overridden opening time.
+- close_time | TIME | — | N | — | Overridden closing time.
+- reason | VARCHAR(255) | — | N | — | Operational reason for the schedule change.
+
+T branch_wifi_rotations | ledger | BRN | Audit log of branch guest Wi-Fi SSID and password rotations.
+- branch_id | UUID | FK→branches; IDX | N | — | Branch whose Wi-Fi credentials changed.
+- old_ssid | VARCHAR(100) | — | N | — | Previous SSID.
+- new_ssid | VARCHAR(100) | — | N | — | New SSID.
+- rotated_reason | VARCHAR(255) | — | Y | — | Reason for credential rotation (e.g. monthly security policy).
+
+T users | master | IAM | Staff accounts with role-based permissions and optional branch assignment.
+- full_name | VARCHAR(150) | — | N | — | Staff full name.
+- email | VARCHAR(180) | UQ | N | — | Primary login email address.
+- phone | VARCHAR(32) | UQ | Y | — | Cambodian mobile number (+855...).
+- hashed_password | VARCHAR(255) | — | N | — | Argon2id password hash.
+- role | VARCHAR(30) | IDX | N | — | Primary role: hq_admin, branch_manager, receptionist, kitchen, it_support, finance_officer.
+- branch_id | UUID | FK→branches; IDX | Y | — | Assigned branch; must be NULL for hq_admin and non-NULL for branch staff.
+- telegram_user_id | VARCHAR(64) | UQ | Y | — | Linked Telegram numeric user ID for bot callbacks and staff alerts.
+- preferred_locale | VARCHAR(5) | — | N | en | Preferred UI locale: en or kh.
+- mfa_enabled | BOOLEAN | — | N | false | Whether TOTP multi-factor authentication is enrolled.
+- mfa_secret_enc | VARCHAR(255) | — | Y | — | Encrypted TOTP secret key.
+- is_active | BOOLEAN | IDX | N | true | Inactive users cannot authenticate or receive Telegram assignments.
+
+T roles | config | IAM | Configurable RBAC role definitions supporting custom staff roles.
+- code | VARCHAR(30) | UQ | N | — | Unique role code matching users.role or custom role.
+- name_en | VARCHAR(100) | — | N | — | Role display name in English.
+- name_kh | VARCHAR(100) | — | N | — | Role display name in Khmer.
+- is_system | BOOLEAN | — | N | false | System roles cannot be deleted.
+- scope_type | VARCHAR(20) | — | N | branch | Scope boundary: global (all branches) or branch (single assigned branch).
+
+T permissions | global | IAM | Catalogue of module-resource action permissions.
+- code | VARCHAR(80) | UQ | N | — | Permission code in mod.resource:L format (e.g. bkg.bookings:P).
+- module_code | VARCHAR(10) | IDX | N | — | Owning module code.
+- resource_key | VARCHAR(40) | — | N | — | Resource identifier.
+- action_letter | CHAR(1) | — | N | — | Single-letter action code (V/C/U/D/A/J/P/R/X/E/M).
+- description | VARCHAR(255) | — | N | — | Human-readable permission description.
+
+T role_permissions | link | IAM | Mapping of permissions granted to each role.
+- role_id | UUID | FK→roles; IDX | N | — | Target role.
+- permission_id | UUID | FK→permissions; IDX | N | — | Granted permission.
+
+T user_roles | link | IAM | Optional secondary role assignments for multi-hat branch staff.
+- user_id | UUID | FK→users; IDX | N | — | Target user.
+- role_id | UUID | FK→roles; IDX | N | — | Assigned role.
+
+T user_sessions | ledger | IAM | Active and historical staff authentication sessions.
+- user_id | UUID | FK→users; IDX | N | — | Authenticated user.
+- active_branch_id | UUID | FK→branches | Y | — | Selected branch context in navbar switcher.
+- ip_address | VARCHAR(45) | — | N | — | Client IPv4 or IPv6 address.
+- user_agent | VARCHAR(255) | — | Y | — | Browser or app user agent string.
+- revoked_at | TIMESTAMPTZ | — | Y | — | Timestamp if session was explicitly logged out or revoked.
+
+T refresh_tokens | ledger | IAM | Rotating JWT refresh token family tracking for replay detection.
+- session_id | UUID | FK→user_sessions; IDX | N | — | Owning session.
+- token_hash | VARCHAR(128) | UQ | N | — | SHA-256 hash of refresh token.
+- expires_at | TIMESTAMPTZ | IDX | N | — | Token expiry timestamp.
+- consumed_at | TIMESTAMPTZ | — | Y | — | Timestamp when token was rotated.
+- revoked_at | TIMESTAMPTZ | — | Y | — | Timestamp if family was revoked on reuse detection.
+
+T audit_logs | ledger | IAM | Immutable append-only audit trail of security and operational actions.
+- actor_user_id | UUID | FK→users; IDX | Y | — | Staff actor; NULL for public/system/ARQ events.
+- action | VARCHAR(80) | IDX | N | — | Action identifier (e.g. booking.confirm, ticket.resolve).
+- entity_type | VARCHAR(60) | IDX | N | — | Target table or resource name.
+- entity_id | UUID | IDX | Y | — | Target record UUID.
+- before_json | JSONB | — | Y | — | Snapshot of changed fields before mutation.
+- after_json | JSONB | — | Y | — | Snapshot of changed fields after mutation.
+- ip_address | VARCHAR(45) | — | Y | — | Originating IP address.
+- correlation_id | VARCHAR(64) | IDX | Y | — | Request or ARQ job trace ID.
+
+T rooms | master | RMH | Bookable meeting rooms, conference rooms, training rooms and splittable halls.
+- branch_id | UUID | FK→branches; IDX | N | — | Owning branch.
+- parent_room_id | UUID | FK→rooms; IDX | Y | — | Nullable parent hall ID for split halls (e.g. Hall A/B -> Grand Ballroom).
+- code | VARCHAR(24) | UQ | N | — | Unique room code (e.g. RM-PP-GB, RM-PP-HA).
+- name_en | VARCHAR(150) | — | N | — | Room or hall name in English.
+- name_kh | VARCHAR(150) | — | N | — | Room or hall name in Khmer.
+- floor | VARCHAR(30) | — | N | — | Floor label (e.g. Level 2, Ground Floor).
+- capacity | INTEGER | — | N | — | Maximum seated headcount.
+- room_type | VARCHAR(30) | IDX | N | — | Type: meeting_room, conference, banquet_hall, training_room.
+- hourly_rate_usd | NUMERIC(18,4) | — | N | — | Base hourly rate in USD.
+- half_day_rate_usd | NUMERIC(18,4) | — | N | — | Half-day slot rate (Morning/Afternoon/Evening, 4 hours) in USD.
+- full_day_rate_usd | NUMERIC(18,4) | — | N | — | Full-day slot rate (08:00-17:00) in USD.
+- setup_buffer_mins | INTEGER | — | N | 15 | Pre-meeting setup buffer minutes blocked in overlap checks.
+- teardown_buffer_mins | INTEGER | — | N | 15 | Post-meeting teardown/cleaning buffer minutes blocked in overlap checks.
+- ghost_release_eligible | BOOLEAN | — | N | true | Whether 15-minute no-check-in auto-release applies to this room.
+- ghost_release_mins | INTEGER | — | N | 15 | Minutes after start_time before unused booking is auto-released.
+- amenities_json | JSONB | — | N | {} | Structured amenities (projector, whiteboard, natural_light, soundproof, etc.).
+- status | VARCHAR(20) | IDX | N | available | Live status: available, occupied, cleaning, maintenance.
+- qr_token | VARCHAR(64) | UQ | N | — | Unguessable token printed on in-room Table QR cards.
+- is_active | BOOLEAN | IDX | N | true | Inactive rooms are excluded from new bookings.
+
+T room_layouts | config | RMH | Supported seating configurations and capacities per room or hall.
+- room_id | UUID | FK→rooms; IDX | N | — | Target room or hall.
+- layout_type | VARCHAR(30) | — | N | — | Layout: boardroom, theater, classroom, banquet, u_shape, cocktail.
+- max_capacity | INTEGER | — | N | — | Maximum headcount for this layout.
+- setup_mins_override | INTEGER | — | Y | — | Optional extra setup minutes required for this layout.
+
+T room_photos | master | RMH | Gallery photos for public booking portal and digital meeting briefs.
+- room_id | UUID | FK→rooms; IDX | N | — | Target room.
+- image_url | VARCHAR(500) | — | N | — | Object storage or CDN URL.
+- caption_en | VARCHAR(150) | — | Y | — | Caption in English.
+- caption_kh | VARCHAR(150) | — | Y | — | Caption in Khmer.
+- sort_order | INTEGER | — | N | 0 | Display order; 0 is primary thumbnail.
+
+T room_status_logs | ledger | RMH | Audit history of live room status transitions.
+- room_id | UUID | FK→rooms; IDX | N | — | Target room.
+- from_status | VARCHAR(20) | — | N | — | Previous status.
+- to_status | VARCHAR(20) | — | N | — | New status (available, occupied, cleaning, maintenance).
+- reason | VARCHAR(255) | — | Y | — | Reason or linked booking/maintenance reference.
+
+T room_maintenance_blocks | doc | RMH | Scheduled cleaning or maintenance time blocks that prevent bookings.
+- room_id | UUID | FK→rooms; IDX | N | — | Blocked room (propagates lock to parent/child halls).
+- start_time | TIMESTAMPTZ | IDX | N | — | Block start timestamp.
+- end_time | TIMESTAMPTZ | IDX | N | — | Block end timestamp.
+- block_type | VARCHAR(20) | — | N | maintenance | Type: maintenance, deep_cleaning, internal_hold.
+- reason | VARCHAR(255) | — | N | — | Operational explanation.
+
+T room_pricing_rules | config | RMH | Configurable peak, weekend or corporate rate multipliers per room or branch.
+- branch_id | UUID | FK→branches; IDX | N | — | Target branch.
+- room_id | UUID | FK→rooms; IDX | Y | — | Null applies to all rooms in branch.
+- rule_name | VARCHAR(120) | — | N | — | Descriptive rule name.
+- day_of_week_mask | VARCHAR(20) | — | N | 1,2,3,4,5,6,7 | Comma-separated ISO weekdays (1=Mon..7=Sun).
+- multiplier | NUMERIC(18,8) | — | N | 1.00000000 | Price multiplier applied to base USD rate.
+- effective_from | DATE | — | N | — | Rule start date.
+- effective_to | DATE | — | Y | — | Optional rule end date.
+
+T customers | master | CUS | Event hosts, corporate bookers and walk-in clients.
+- customer_code | VARCHAR(24) | UQ | N | — | Auto-generated code (e.g. CUS-2026-0001).
+- full_name | VARCHAR(150) | — | N | — | Primary host full name.
+- company_name | VARCHAR(180) | IDX | Y | — | Organization or company name.
+- email | VARCHAR(180) | IDX | Y | — | Contact email for confirmations and invoices.
+- phone | VARCHAR(32) | IDX | N | — | Cambodian mobile number (+855...).
+- telegram_user_id | VARCHAR(64) | UQ | Y | — | Linked Telegram user ID for Mini App and ghost-release alerts.
+- telegram_username | VARCHAR(64) | — | Y | — | Optional Telegram @handle.
+- preferred_locale | VARCHAR(5) | — | N | en | Preferred language: en or kh.
+- tax_id | VARCHAR(50) | — | Y | — | Cambodian VAT TIN for corporate tax invoices.
+- discount_pct | NUMERIC(18,4) | — | N | 0.0000 | Approved corporate discount percentage (0-50).
+- is_vip | BOOLEAN | — | N | false | VIP flag surfaced on BEO and reception screens.
+- is_active | BOOLEAN | IDX | N | true | Inactive customers cannot create new bookings.
+
+T customer_contacts | master | CUS | Additional event coordinators or on-site contacts for a corporate customer.
+- customer_id | UUID | FK→customers; IDX | N | — | Owning customer account.
+- full_name | VARCHAR(150) | — | N | — | Contact person name.
+- role_title | VARCHAR(100) | — | Y | — | Job title or event role.
+- phone | VARCHAR(32) | — | N | — | Mobile number.
+- email | VARCHAR(180) | — | Y | — | Email address.
+
+T digital_meeting_briefs | master | CUS | Shareable pre-meeting brief page containing map pin, parking, agenda and QR check-in.
+- booking_id | UUID | FK→bookings; UQ | N | — | Associated booking.
+- share_token | VARCHAR(64) | UQ | N | — | Public unguessable URL token for host/attendee sharing.
+- agenda_en | TEXT | — | Y | — | Meeting agenda in English.
+- agenda_kh | TEXT | — | Y | — | Meeting agenda in Khmer.
+- host_instructions | TEXT | — | Y | — | Arrival or dress-code notes from host.
+- include_wifi_preview | BOOLEAN | — | N | false | Whether to show Wi-Fi SSID on brief (password kept in-room unless enabled).
+- published_at | TIMESTAMPTZ | — | N | — | Timestamp when brief was published.
+
+T customer_feedback | ledger | CUS | Post-event satisfaction ratings across room, catering and AV support.
+- booking_id | UUID | FK→bookings; UQ | N | — | Rated booking.
+- customer_id | UUID | FK→customers; IDX | N | — | Submitting host.
+- room_rating | SMALLINT | — | N | — | Rating 1-5 for room cleanliness and comfort.
+- catering_rating | SMALLINT | — | Y | — | Rating 1-5 for snacks/catering if ordered.
+- av_support_rating | SMALLINT | — | Y | — | Rating 1-5 for AV and IT support.
+- comment | TEXT | — | Y | — | Free-text feedback.
+
+T bookings | doc | BKG | Core room and hall reservations with dual-currency totals and check-in tokens.
+- room_id | UUID | FK→rooms; IDX | N | — | Reserved room or hall.
+- customer_id | UUID | FK→customers; IDX | N | — | Booking host.
+- layout_id | UUID | FK→room_layouts | Y | — | Selected seating layout.
+- title | VARCHAR(200) | — | N | — | Meeting or event title shown on calendar and signage.
+- start_time | TIMESTAMPTZ | IDX | N | — | Scheduled event start time (UTC stored, displayed Asia/Phnom_Penh).
+- end_time | TIMESTAMPTZ | IDX | N | — | Scheduled event end time.
+- effective_block_start | TIMESTAMPTZ | IDX | N | — | start_time minus room setup_buffer_mins for overlap index.
+- effective_block_end | TIMESTAMPTZ | IDX | N | — | end_time plus room teardown_buffer_mins for overlap index.
+- slot_type | VARCHAR(20) | IDX | N | — | Slot: hourly, morning, afternoon, evening, full_day.
+- headcount | INTEGER | — | N | — | Expected attendee count (<= room.capacity).
+- booking_source | VARCHAR(24) | IDX | N | web | Origin: web, telegram_mini_app, admin, walk_in.
+- deposit_usd | NUMERIC(18,4) | — | N | 0.0000 | Required deposit amount in USD.
+- room_fee_usd | NUMERIC(18,4) | — | N | 0.0000 | Calculated room fee in USD.
+- catering_fee_usd | NUMERIC(18,4) | — | N | 0.0000 | Aggregated pre-order and Table QR catering fee in USD.
+- equipment_fee_usd | NUMERIC(18,4) | — | N | 0.0000 | Aggregated AV/equipment add-on fee in USD.
+- tax_usd | NUMERIC(18,4) | — | N | 0.0000 | Calculated VAT amount in USD using configured tax code.
+- total_usd | NUMERIC(18,4) | — | N | 0.0000 | Grand total in USD (room + catering + equipment + tax).
+- exchange_rate | NUMERIC(18,8) | — | N | — | Snapshot KHR per 1 USD rate frozen at booking confirmation.
+- total_khr | NUMERIC(18,4) | — | N | 0.0000 | Grand total in KHR computed as total_usd * exchange_rate.
+- payment_status | VARCHAR(24) | IDX | N | unpaid | Payment state: unpaid, deposit_paid, partially_paid, paid, refunded.
+- checkin_token | VARCHAR(64) | UQ | N | — | Token embedded in check-in QR for door tablet or receptionist scan.
+- checked_in_at | TIMESTAMPTZ | — | Y | — | Actual check-in timestamp.
+- checked_in_by | UUID | FK→users | Y | — | Staff user if checked in at desk; NULL for self-check-in on door tablet.
+- auto_released_at | TIMESTAMPTZ | — | Y | — | Timestamp when ARQ ghost-release job freed the room.
+
+T booking_attendees | line | BKG | Optional attendee roster linked to a booking for check-in and meeting briefs.
+- full_name | VARCHAR(150) | — | N | — | Attendee full name.
+- email | VARCHAR(180) | — | Y | — | Attendee email.
+- phone | VARCHAR(32) | — | Y | — | Attendee mobile number.
+- dietary_preference | VARCHAR(120) | — | Y | — | Individual dietary note (e.g. Vegetarian, Halal, No Nuts).
+- checked_in_at | TIMESTAMPTZ | — | Y | — | Attendee arrival timestamp.
+
+T booking_lock_events | ledger | BKG | Telemetry log of Redis distributed locks and split-hall conflict checks.
+- room_id | UUID | FK→rooms; IDX | N | — | Requested room.
+- locked_room_ids_json | JSONB | — | N | [] | Sorted array of room UUIDs locked (target + parent/children).
+- outcome | VARCHAR(30) | IDX | N | — | Result: acquired_committed, conflict_overlap, conflict_parent_child, lock_timeout.
+- conflicting_booking_id | UUID | FK→bookings | Y | — | Existing booking causing rejection if conflict occurred.
+- wait_ms | INTEGER | — | N | 0 | Milliseconds spent acquiring Redis lock.
+
+T booking_status_history | ledger | BKG | Immutable transition log of booking lifecycle states.
+- booking_id | UUID | FK→bookings; IDX | N | — | Target booking.
+- from_status | VARCHAR(24) | — | Y | — | Previous status (NULL on creation).
+- to_status | VARCHAR(24) | — | N | — | New status.
+- reason | VARCHAR(255) | — | Y | — | Cancellation, ghost-release or override explanation.
+
+T booking_reschedules | ledger | BKG | History of booking time or room changes and resulting fee deltas.
+- booking_id | UUID | FK→bookings; IDX | N | — | Rescheduled booking.
+- old_room_id | UUID | FK→rooms | N | — | Previous room.
+- new_room_id | UUID | FK→rooms | N | — | New room.
+- old_start_time | TIMESTAMPTZ | — | N | — | Previous start time.
+- old_end_time | TIMESTAMPTZ | — | N | — | Previous end time.
+- new_start_time | TIMESTAMPTZ | — | N | — | New start time.
+- new_end_time | TIMESTAMPTZ | — | N | — | New end time.
+- fee_delta_usd | NUMERIC(18,4) | — | N | 0.0000 | Positive or negative USD room fee difference.
+
+T beo_documents | doc | BKG | Banquet Event Order (BEO) and daily branch setup sheet snapshots.
+- booking_id | UUID | FK→bookings; IDX | Y | — | Single booking BEO or NULL for daily branch setup sheet.
+- event_date | DATE | IDX | N | — | Target event date.
+- version_no | INTEGER | — | N | 1 | Incrementing BEO revision number.
+- payload_json | JSONB | — | N | {} | Frozen snapshot of room layout, catering schedule, dietary notes and AV checklist.
+- file_url | VARCHAR(500) | — | Y | — | Generated PDF file path or URL.
+
+T catering_items | master | CAT | Bilingual snack, coffee break, drink and lunch box catalogue scoped per branch.
+- branch_id | UUID | FK→branches; IDX | N | — | Owning branch.
+- code | VARCHAR(24) | UQ | N | — | Unique SKU code (e.g. CAT-PP-CB01).
+- category | VARCHAR(24) | IDX | N | — | Category: coffee_break, snack, drink, lunch_box.
+- name_en | VARCHAR(150) | — | N | — | Item name in English.
+- name_kh | VARCHAR(150) | — | N | — | Item name in Khmer.
+- description_en | TEXT | — | Y | — | Description and allergen info in English.
+- description_kh | TEXT | — | Y | — | Description and allergen info in Khmer.
+- price_usd | NUMERIC(18,4) | — | N | — | Unit price in USD.
+- unit | VARCHAR(20) | — | N | — | Pricing unit: per_person, per_tray, per_bottle.
+- min_qty | INTEGER | — | N | 1 | Minimum order quantity.
+- lead_time_mins | INTEGER | — | N | 15 | Minimum preparation lead time in minutes before serve_time.
+- table_qr_enabled | BOOLEAN | — | N | true | Whether item can be ordered mid-meeting via In-Room Table QR Hub.
+- is_available | BOOLEAN | IDX | N | true | Live pantry availability toggle.
+
+T catering_packages | master | CAT | Curated coffee-break and full-day catering bundles per branch.
+- branch_id | UUID | FK→branches; IDX | N | — | Owning branch.
+- code | VARCHAR(24) | UQ | N | — | Package code.
+- name_en | VARCHAR(150) | — | N | — | Package name in English.
+- name_kh | VARCHAR(150) | — | N | — | Package name in Khmer.
+- price_per_person_usd | NUMERIC(18,4) | — | N | — | Bundle price per person in USD.
+- min_headcount | INTEGER | — | N | 10 | Minimum guests required for bundle.
+- lead_time_mins | INTEGER | — | N | 120 | Required preparation lead time in minutes.
+- is_available | BOOLEAN | — | N | true | Availability toggle.
+
+T catering_package_items | link | CAT | Items included in a catering package.
+- package_id | UUID | FK→catering_packages; IDX | N | — | Owning package.
+- item_id | UUID | FK→catering_items; IDX | N | — | Included catering item.
+- qty_per_person | NUMERIC(18,4) | — | N | 1.0000 | Standard quantity per guest.
+
+T booking_catering_orders | doc | CAT | Pre-ordered or mid-meeting Table QR catering orders routed to the branch pantry.
+- booking_id | UUID | FK→bookings; IDX | Y | — | Linked booking; nullable for ad-hoc room orders without a booking.
+- room_id | UUID | FK→rooms; IDX | N | — | Delivery room or hall.
+- serve_time | TIMESTAMPTZ | IDX | N | — | Requested delivery time (immediately for instant Table QR orders).
+- headcount | INTEGER | — | N | 1 | Number of guests served.
+- dietary_notes | TEXT | — | Y | — | Allergies, vegetarian, halal or special pantry instructions.
+- order_source | VARCHAR(20) | IDX | N | pre_order | Source: pre_order or table_qr.
+- total_usd | NUMERIC(18,4) | — | N | 0.0000 | Order subtotal in USD before tax.
+- total_khr | NUMERIC(18,4) | — | N | 0.0000 | Order subtotal in KHR at branch exchange rate.
+- payment_status | VARCHAR(24) | IDX | N | pending | Payment state: pending, billed_to_booking, paid, cancelled.
+- pantry_alert_sent_at | TIMESTAMPTZ | — | Y | — | Timestamp when ARQ 30-minute Telegram pantry alert was dispatched.
+- delivered_at | TIMESTAMPTZ | — | Y | — | Timestamp when kitchen staff marked order delivered.
+
+T booking_catering_items | line | CAT | Line items belonging to a booking_catering_orders header.
+- item_id | UUID | FK→catering_items; IDX | N | — | Ordered catering menu item.
+- qty | INTEGER | — | N | — | Ordered quantity (>= item.min_qty).
+- unit_price_usd | NUMERIC(18,4) | — | N | — | Snapshot unit price in USD at order time.
+- line_total_usd | NUMERIC(18,4) | — | N | — | Backend-calculated qty * unit_price_usd.
+
+T pantry_prep_logs | ledger | CAT | Audit trail of kitchen preparation and delivery status updates.
+- order_id | UUID | FK→booking_catering_orders; IDX | N | — | Catering order.
+- from_status | VARCHAR(20) | — | N | — | Previous status.
+- to_status | VARCHAR(20) | — | N | — | New status (preparing, delivered, cancelled).
+- note | VARCHAR(255) | — | Y | — | Optional kitchen note.
+
+T equipment_items | master | EQP | Fixed and portable AV, adapter and video-conferencing inventory per branch.
+- branch_id | UUID | FK→branches; IDX | N | — | Owning branch.
+- code | VARCHAR(24) | UQ | N | — | Equipment SKU code (e.g. EQP-PP-VC01).
+- name_en | VARCHAR(150) | — | N | — | Equipment name in English.
+- name_kh | VARCHAR(150) | — | N | — | Equipment name in Khmer.
+- category | VARCHAR(20) | IDX | N | — | Category: av, adapter, video_conf, misc.
+- is_fixed | BOOLEAN | — | N | false | True if permanently installed in rooms; false for portable rentable pool.
+- total_qty | INTEGER | — | N | 1 | Total serviceable units available in branch pool.
+- hourly_fee_usd | NUMERIC(18,4) | — | N | 0.0000 | Rental fee per hour in USD (0 for complimentary adapters/fixed items).
+- requires_it_check | BOOLEAN | — | N | true | Triggers 15-minute pre-meeting IT Telegram tech-check alert when booked.
+- is_active | BOOLEAN | IDX | N | true | Inactive equipment cannot be added to new bookings.
+
+T room_fixed_equipment | link | EQP | Permanent AV hardware installed inside each room.
+- room_id | UUID | FK→rooms; IDX | N | — | Target room.
+- equipment_id | UUID | FK→equipment_items; IDX | N | — | Fixed equipment item.
+- qty | INTEGER | — | N | 1 | Installed quantity.
+- spec_note | VARCHAR(200) | — | Y | — | Port/cable note (e.g. HDMI 2.1 + USB-C at podium).
+
+T booking_equipment | line | EQP | Portable AV and digital device add-ons reserved for a booking.
+- equipment_id | UUID | FK→equipment_items; IDX | N | — | Reserved equipment item.
+- qty | INTEGER | — | N | 1 | Reserved unit count validated against overlapping branch pool usage.
+- hours | NUMERIC(18,4) | — | N | 1.0000 | Billable duration in hours derived from booking slot.
+- unit_hourly_fee_usd | NUMERIC(18,4) | — | N | 0.0000 | Snapshot hourly fee in USD.
+- fee_usd | NUMERIC(18,4) | — | N | 0.0000 | Backend-calculated qty * hours * unit_hourly_fee_usd.
+
+T equipment_checklists | doc | EQP | Pre-meeting 15-minute IT device verification checklists.
+- booking_id | UUID | FK→bookings; IDX | N | — | Target booking requiring AV/video-conf check.
+- room_id | UUID | FK→rooms; IDX | N | — | Target room.
+- assigned_to | UUID | FK→users; IDX | Y | — | IT support technician assigned.
+- alert_sent_at | TIMESTAMPTZ | — | Y | — | Timestamp when ARQ 15-minute Telegram IT alert was sent.
+- checklist_json | JSONB | — | N | {} | Verified checks (display_ok, audio_ok, wifi_ok, vc_camera_ok, adapters_ready).
+- verified_at | TIMESTAMPTZ | — | Y | — | Timestamp when technician confirmed room readiness.
+
+T equipment_maintenance_logs | ledger | EQP | Fault reports and repair history for branch AV hardware.
+- equipment_id | UUID | FK→equipment_items; IDX | N | — | Affected equipment item.
+- qty_unavailable | INTEGER | — | N | 1 | Units temporarily removed from rentable pool.
+- issue_summary | VARCHAR(255) | — | N | — | Fault description.
+- resolved_at | TIMESTAMPTZ | — | Y | — | Timestamp when units returned to service.
+
+T support_tickets | doc | SUP | Live in-room technical, Wi-Fi, facility and catering support tickets.
+- room_id | UUID | FK→rooms; IDX | N | — | Room requesting assistance.
+- booking_id | UUID | FK→bookings; IDX | Y | — | Active booking in the room if any.
+- type | VARCHAR(24) | IDX | N | — | Issue type: av_issue, wifi, adapter, ac_light, catering_issue.
+- priority | VARCHAR(16) | IDX | N | high | Priority: critical, high, normal.
+- note | TEXT | — | Y | — | Optional guest or staff note.
+- reported_via | VARCHAR(20) | — | N | table_qr | Origin: table_qr, door_tablet, admin, telegram.
+- assigned_to | UUID | FK→users; IDX | Y | — | Assigned IT or facility staff member.
+- acknowledged_at | TIMESTAMPTZ | — | Y | — | Timestamp when staff clicked Acknowledge in Admin or Telegram.
+- resolved_at | TIMESTAMPTZ | — | Y | — | Timestamp when ticket was resolved.
+- sla_target_mins | INTEGER | — | N | 10 | Target response/resolution minutes from sla_policies.
+- sla_breached | BOOLEAN | IDX | N | false | True if acknowledged_at or resolved_at exceeded SLA target.
+- telegram_message_id | VARCHAR(64) | — | Y | — | Telegram message ID updated when inline buttons are pressed.
+
+T support_ticket_events | ledger | SUP | Immutable event stream of ticket assignment, Telegram inline callbacks and resolution.
+- ticket_id | UUID | FK→support_tickets; IDX | N | — | Owning ticket.
+- event_type | VARCHAR(30) | — | N | — | Event: created, telegram_pinged, acknowledged, reassigned, resolved.
+- actor_user_id | UUID | FK→users | Y | — | Staff user if known.
+- detail | VARCHAR(255) | — | Y | — | Event description or resolution summary.
+
+T wifi_qr_scans | ledger | SUP | Anonymized scan telemetry for In-Room Table QR Hub usage.
+- room_id | UUID | FK→rooms; IDX | N | — | Room whose QR card was scanned.
+- tab_opened | VARCHAR(24) | — | N | info_wifi | Tab: info_wifi, order_snacks, tech_help.
+- client_locale | VARCHAR(5) | — | N | en | Detected guest locale (en or kh).
+
+T sla_policies | config | SUP | Configurable acknowledge and resolution SLA targets per support ticket type.
+- ticket_type | VARCHAR(24) | UQ | N | — | Matches support_tickets.type.
+- acknowledge_target_mins | INTEGER | — | N | 3 | Maximum minutes to acknowledge ticket.
+- resolve_target_mins | INTEGER | — | N | 15 | Maximum minutes to resolve ticket.
+- escalate_to_manager_mins | INTEGER | — | N | 10 | Minutes before unacknowledged ticket escalates to Branch Manager.
+
+T signage_devices | master | SIG | Registered room door tablets and lobby signage TV displays.
+- branch_id | UUID | FK→branches; IDX | N | — | Branch where display is installed.
+- room_id | UUID | FK→rooms; IDX | Y | — | Assigned room for door_tablet; NULL for lobby_tv.
+- device_name | VARCHAR(100) | — | N | — | Human-readable label (e.g. Hall A Door iPad).
+- device_type | VARCHAR(20) | IDX | N | — | Type: door_tablet or lobby_tv.
+- device_token | VARCHAR(64) | UQ | N | — | Bearer token authenticating signage polling/WebSocket feeds.
+- default_locale | VARCHAR(5) | — | N | en | Display language (en, kh or alternating).
+- status | VARCHAR(20) | IDX | N | online | Live connectivity state: online, offline, unpaired.
+- last_heartbeat_at | TIMESTAMPTZ | — | Y | — | Last telemetry ping from device.
+
+T signage_announcements | config | SIG | Scrolling welcome banners and event announcements for lobby TV displays.
+- branch_id | UUID | FK→branches; IDX | N | — | Target branch.
+- message_en | VARCHAR(300) | — | N | — | Banner text in English.
+- message_kh | VARCHAR(300) | — | N | — | Banner text in Khmer.
+- starts_at | TIMESTAMPTZ | — | N | — | Display start timestamp.
+- ends_at | TIMESTAMPTZ | — | N | — | Display end timestamp.
+- is_active | BOOLEAN | — | N | true | Active toggle.
+
+T signage_heartbeats | ledger | SIG | Periodic uptime and battery/network telemetry from door tablets and lobby screens.
+- device_id | UUID | FK→signage_devices; IDX | N | — | Reporting device.
+- battery_pct | SMALLINT | — | Y | — | Tablet battery percentage if available.
+- app_version | VARCHAR(30) | — | Y | — | Frontend build version running on display.
+
+T invoices | doc | BIL | Unified dual-currency invoices consolidating room, catering and equipment charges.
+- booking_id | UUID | FK→bookings; IDX | N | — | Source booking.
+- customer_id | UUID | FK→customers; IDX | N | — | Billed customer.
+- tax_code_id | UUID | FK→tax_codes | N | — | Applied VAT/tax configuration.
+- exchange_rate | NUMERIC(18,8) | — | N | — | Applied KHR per 1 USD rate.
+- subtotal_usd | NUMERIC(18,4) | — | N | 0.0000 | Pre-tax subtotal in USD.
+- discount_usd | NUMERIC(18,4) | — | N | 0.0000 | Corporate/VIP discount in USD.
+- tax_usd | NUMERIC(18,4) | — | N | 0.0000 | Calculated VAT in USD.
+- total_usd | NUMERIC(18,4) | — | N | 0.0000 | Invoice grand total in USD.
+- total_khr | NUMERIC(18,4) | — | N | 0.0000 | Invoice grand total in KHR.
+- paid_usd | NUMERIC(18,4) | — | N | 0.0000 | Total settled amount in USD equivalent.
+- balance_usd | NUMERIC(18,4) | — | N | 0.0000 | Remaining unpaid balance in USD.
+- due_date | DATE | IDX | N | — | Payment due date.
+
+T invoice_items | line | BIL | Itemized room, catering, equipment and adjustment lines on an invoice.
+- item_type | VARCHAR(20) | — | N | — | Line category: room, catering, equipment, discount, rounding.
+- source_id | UUID | — | Y | — | Reference ID of room, catering order or equipment line.
+- description_en | VARCHAR(255) | — | N | — | Line description in English.
+- description_kh | VARCHAR(255) | — | N | — | Line description in Khmer.
+- qty | NUMERIC(18,4) | — | N | 1.0000 | Quantity or hours.
+- unit_price_usd | NUMERIC(18,4) | — | N | 0.0000 | Unit price in USD.
+- line_total_usd | NUMERIC(18,4) | — | N | 0.0000 | Backend-calculated line total in USD.
+
+T payments | doc | BIL | Recorded deposit and balance payments in USD or KHR across Bakong KHQR, cash or bank transfer.
+- invoice_id | UUID | FK→invoices; IDX | Y | — | Linked invoice (nullable for pre-invoice deposit).
+- booking_id | UUID | FK→bookings; IDX | N | — | Linked booking.
+- payment_method_id | UUID | FK→payment_methods; IDX | N | — | Payment method used.
+- currency_code | CHAR(3) | FK→currencies | N | USD | Settlement currency: USD or KHR.
+- amount_original | NUMERIC(18,4) | — | N | — | Amount collected in currency_code.
+- exchange_rate | NUMERIC(18,8) | — | N | — | Exchange rate used to convert to USD.
+- amount_usd | NUMERIC(18,4) | — | N | — | Equivalent amount in USD.
+- amount_khr | NUMERIC(18,4) | — | N | — | Equivalent amount in KHR.
+- is_deposit | BOOLEAN | — | N | false | True if payment settles booking deposit.
+- reference_no | VARCHAR(100) | IDX | Y | — | Bank slip, Bakong hash or cash receipt reference.
+
+T khqr_transactions | doc | BIL | Bakong KHQR dynamic QR payloads, sandbox simulations and settlement verification.
+- booking_id | UUID | FK→bookings; IDX | N | — | Target booking.
+- invoice_id | UUID | FK→invoices; IDX | Y | — | Target invoice if generated.
+- payment_id | UUID | FK→payments; IDX | Y | — | Created payment record upon successful verification.
+- md5_hash | VARCHAR(64) | UQ | N | — | MD5 hash of EMVCo KHQR string used for Bakong status polling.
+- qr_string | TEXT | — | N | — | Raw EMVCo Bakong KHQR payload string.
+- currency_code | CHAR(3) | FK→currencies | N | USD | QR currency: USD or KHR.
+- amount | NUMERIC(18,4) | — | N | — | Exact payable amount encoded in QR.
+- expires_at | TIMESTAMPTZ | IDX | N | — | QR expiry timestamp (default 15 minutes).
+- bakong_tx_hash | VARCHAR(128) | UQ | Y | — | Confirmed NBC Bakong transaction hash.
+- sandbox_mode | BOOLEAN | — | N | true | True when generated via mock/sandbox KHQR adapter.
+- verified_at | TIMESTAMPTZ | — | Y | — | Timestamp when settlement was confirmed.
+
+T refunds | doc | BIL | Customer refunds for eligible booking cancellations or overpayments.
+- payment_id | UUID | FK→payments; IDX | N | — | Original payment being refunded.
+- booking_id | UUID | FK→bookings; IDX | N | — | Associated booking.
+- amount_usd | NUMERIC(18,4) | — | N | — | Refund amount in USD.
+- amount_khr | NUMERIC(18,4) | — | N | — | Equivalent refund amount in KHR.
+- reason | VARCHAR(255) | — | N | — | Refund justification.
+- approved_by | UUID | FK→users | Y | — | Approving Branch Manager or HQ Admin.
+
+T payment_methods | config | BIL | Enabled payment channels for bookings and catering orders.
+- code | VARCHAR(24) | UQ | N | — | Code: BAKONG_KHQR, CASH_USD, CASH_KHR, BANK_TRANSFER, CORPORATE_AR.
+- name_en | VARCHAR(100) | — | N | — | Display name in English.
+- name_kh | VARCHAR(100) | — | N | — | Display name in Khmer.
+- supports_khqr | BOOLEAN | — | N | false | True for Bakong KHQR adapter.
+- is_active | BOOLEAN | — | N | true | Active toggle.
+
+T accounting_export_batches | doc | BIL | Daily branch-scoped balanced journal summary exports for external accounting.
+- export_date | DATE | IDX | N | — | Operational date covered by batch.
+- total_debit_usd | NUMERIC(18,4) | — | N | 0.0000 | Total debits in USD (must equal total_credit_usd).
+- total_credit_usd | NUMERIC(18,4) | — | N | 0.0000 | Total credits in USD.
+- line_count | INTEGER | — | N | 0 | Number of journal lines in export.
+- file_url | VARCHAR(500) | — | Y | — | Downloadable CSV/XLSX export path.
+
+T telegram_webhook_events | ledger | TLG | Inbound Telegram Bot API webhook updates and inline callback records.
+- update_id | BIGINT | UQ | N | — | Telegram update_id enforced for idempotent webhook processing.
+- chat_id | VARCHAR(64) | IDX | Y | — | Source Telegram chat or group ID.
+- sender_telegram_id | VARCHAR(64) | IDX | Y | — | Telegram user ID of sender or button clicker.
+- event_type | VARCHAR(30) | — | N | — | Type: message, callback_query, mini_app_data.
+- payload_json | JSONB | — | N | {} | Raw sanitized Telegram update payload.
+- processed_at | TIMESTAMPTZ | — | Y | — | Completion timestamp.
+
+T notification_templates | config | TLG | Bilingual EN/KH notification templates for Telegram, email and in-app channels.
+- code | VARCHAR(50) | UQ | N | — | Template key (e.g. PANTRY_PREP_30M, IT_CHECK_15M, GHOST_RELEASE, TICKET_ALERT).
+- channel | VARCHAR(20) | — | N | telegram | Channel: telegram, email, in_app.
+- subject_en | VARCHAR(200) | — | Y | — | Subject/title in English.
+- subject_kh | VARCHAR(200) | — | Y | — | Subject/title in Khmer.
+- body_en | TEXT | — | N | — | Markdown/text template in English with named placeholders.
+- body_kh | TEXT | — | N | — | Markdown/text template in Khmer.
+- is_active | BOOLEAN | — | N | true | Active toggle.
+
+T notifications | master | TLG | In-app notifications displayed in the Admin Console notification bell.
+- user_id | UUID | FK→users; IDX | N | — | Recipient staff user.
+- branch_id | UUID | FK→branches; IDX | Y | — | Related branch.
+- title_en | VARCHAR(200) | — | N | — | Notification title in English.
+- title_kh | VARCHAR(200) | — | N | — | Notification title in Khmer.
+- body_en | TEXT | — | N | — | Message body in English.
+- body_kh | TEXT | — | N | — | Message body in Khmer.
+- entity_type | VARCHAR(40) | — | Y | — | Linked entity type for deep navigation.
+- entity_id | UUID | — | Y | — | Linked entity UUID.
+- read_at | TIMESTAMPTZ | — | Y | — | Timestamp when user marked notification read.
+
+T notification_deliveries | ledger | TLG | Outbound Telegram and email delivery attempts with retry tracking.
+- template_code | VARCHAR(50) | IDX | N | — | Template used.
+- channel | VARCHAR(20) | — | N | telegram | Delivery channel.
+- recipient_ref | VARCHAR(120) | IDX | N | — | Telegram chat_id, user_id or email address.
+- status | VARCHAR(20) | IDX | N | queued | State: queued, sent, failed, retrying.
+- external_message_id | VARCHAR(64) | — | Y | — | Telegram message_id returned by Bot API.
+- attempt_count | INTEGER | — | N | 0 | Delivery retry counter.
+- error_detail | TEXT | — | Y | — | Last error message if failed.
+
+T report_runs | ledger | RPT | History of generated operational, BEO and financial report exports.
+- report_code | VARCHAR(20) | IDX | N | — | Report ID (e.g. RPT-01..RPT-20).
+- requested_by | UUID | FK→users; IDX | N | — | Requesting staff user.
+- format | VARCHAR(10) | — | N | pdf | Output format: pdf, xlsx, csv.
+- params_json | JSONB | — | N | {} | Applied filters (branch_id, date_from, date_to, currency).
+- status | VARCHAR(20) | — | N | queued | State: queued, completed, failed.
+- file_url | VARCHAR(500) | — | Y | — | Downloadable report path.
+
+T document_templates | config | RPT | Printable HTML/PDF layouts for BEO, invoices, receipts and Table QR cards.
+- code | VARCHAR(40) | UQ | N | — | Template code: BEO_DAILY, INVOICE_VAT, TABLE_QR_CARD, MEETING_BRIEF.
+- name_en | VARCHAR(120) | — | N | — | Template name.
+- template_html | TEXT | — | N | — | Jinja2/HTML template supporting Noto Sans Khmer.
+- paper_size | VARCHAR(20) | — | N | A4 | Paper size: A4, A5, thermal_80mm.
+- is_active | BOOLEAN | — | N | true | Active toggle.
+
+T system_settings | config | ADM | Brand-wide configuration key-value store (single brand, no tenant_id).
+- setting_key | VARCHAR(80) | UQ | N | — | Key (e.g. brand_name_en, global_exchange_rate_khr, khqr_mode, ghost_release_default_mins).
+- setting_value | TEXT | — | N | — | Serialized setting value.
+- value_type | VARCHAR(20) | — | N | string | Type: string, integer, decimal, boolean, json.
+- is_secret | BOOLEAN | — | N | false | Masked in UI and audit logs when true.
+
+T currencies | global | ADM | Supported currencies (USD base, KHR local).
+- code | CHAR(3) | PK | N | — | ISO 4217 code: USD or KHR.
+- name_en | VARCHAR(60) | — | N | — | Currency name in English.
+- name_kh | VARCHAR(60) | — | N | — | Currency name in Khmer.
+- symbol | VARCHAR(10) | — | N | — | Display symbol ($ or ៛).
+- decimal_places | SMALLINT | — | N | 2 | Display decimals (2 for USD, 0 for KHR).
+- is_base | BOOLEAN | — | N | false | True for USD.
+
+T exchange_rates | config | ADM | Effective-dated global USD-to-KHR exchange rate history.
+- from_currency | CHAR(3) | FK→currencies | N | USD | Base currency (USD).
+- to_currency | CHAR(3) | FK→currencies | N | KHR | Local currency (KHR).
+- rate | NUMERIC(18,8) | — | N | — | KHR per 1 USD (e.g. 4100.00000000).
+- effective_from | TIMESTAMPTZ | IDX | N | — | Start timestamp for rate validity.
+- source_note | VARCHAR(120) | — | Y | — | Rate source (e.g. NBC Reference Rate).
+
+T tax_codes | config | ADM | Configurable tax codes (e.g. Cambodia VAT 10% illustrative example, 0% exempt).
+- code | VARCHAR(24) | UQ | N | — | Tax code (e.g. VAT10, EXEMPT0).
+- name_en | VARCHAR(100) | — | N | — | Tax name in English.
+- name_kh | VARCHAR(100) | — | N | — | Tax name in Khmer.
+- rate_pct | NUMERIC(18,4) | — | N | 10.0000 | Percentage rate; never hard-coded in business logic.
+- is_default | BOOLEAN | — | N | false | Default tax code applied to new bookings/invoices.
+- is_active | BOOLEAN | — | N | true | Active toggle.
+
+T numbering_sequences | config | ADM | Configurable sequential document numbering per document type and year.
+- doc_type | VARCHAR(30) | UQ | N | — | Document type: BKG, CAT, INV, PAY, REF, TKT, BEO, EXP.
+- prefix | VARCHAR(16) | — | N | — | Prefix string (e.g. BKG, CAT, INV, TKT).
+- year_part | SMALLINT | — | N | — | Calendar year for yearly sequence reset.
+- next_value | BIGINT | — | N | 1 | Next sequence integer incremented atomically.
+- pad_length | SMALLINT | — | N | 4 | Zero-padding width (e.g. 0001).
+
+T arq_job_runs | ledger | ADM | Execution log of Redis ARQ scheduled workers (ghost-release, 30-min pantry, 15-min IT).
+- job_name | VARCHAR(80) | IDX | N | — | Worker job name (e.g. ghost_release_sweep, pantry_prep_alert, it_tech_check_alert).
+- scheduled_for | TIMESTAMPTZ | IDX | N | — | Target execution timestamp.
+- started_at | TIMESTAMPTZ | — | N | — | Actual start timestamp.
+- finished_at | TIMESTAMPTZ | — | Y | — | Completion timestamp.
+- status | VARCHAR(20) | IDX | N | running | State: running, succeeded, failed.
+- items_processed | INTEGER | — | N | 0 | Count of bookings/orders/alerts processed.
+- error_detail | TEXT | — | Y | — | Exception summary on failure.
+
+T backup_runs | ledger | ADM | Scheduled PostgreSQL backup execution and checksum verification log.
+- backup_type | VARCHAR(20) | — | N | full_pg_dump | Type: full_pg_dump, wal_archive.
+- file_path | VARCHAR(500) | — | N | — | Encrypted backup archive location.
+- size_bytes | BIGINT | — | N | 0 | Archive size in bytes.
+- sha256_checksum | VARCHAR(64) | — | Y | — | Integrity checksum.
+- status | VARCHAR(20) | IDX | N | completed | State: running, completed, failed, verified.
